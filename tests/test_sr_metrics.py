@@ -60,6 +60,42 @@ class SRMetricsTests(unittest.TestCase):
         self.assertEqual(rows, [{"sample_id": "first", "psnr_db": 150.0, "ssim": 1.0, "mse": 0.0}])
         self.assertEqual(summarize_scores(rows)["psnr_db"], {"mean": 150.0, "std": 0.0})
 
+    def test_evaluate_batches_rejects_invalid_max_pairs(self) -> None:
+        lr = torch.zeros(3, 1, 8, 8)
+        hr = torch.zeros(3, 1, 16, 16)
+        for bad_max_pairs in (0, -1, -2, True, False, 1.5, "1"):
+            with self.subTest(max_pairs=bad_max_pairs):
+                with self.assertRaisesRegex(ValueError, "max_pairs must be a positive integer"):
+                    evaluate_batches(
+                        [(lr, hr, ["a", "b", "c"])],
+                        torch.device("cpu"),
+                        max_pairs=bad_max_pairs,
+                    )
+
+    def test_evaluate_batches_respects_positive_max_pairs_across_batches(self) -> None:
+        lr = torch.zeros(2, 1, 8, 8)
+        hr = torch.zeros(2, 1, 16, 16)
+        offsets: list[int] = []
+
+        def predict(x: torch.Tensor, y: torch.Tensor, offset: int) -> torch.Tensor:
+            offsets.append(offset)
+            return torch.zeros_like(y)
+
+        batches = [
+            (lr, hr, ["a", "b"]),
+            (lr, hr, ["c", "d"]),
+            (lr, hr, ["e", "f"]),
+        ]
+        rows = [
+            row
+            for _, _, _, batch in evaluate_batches(
+                batches, torch.device("cpu"), predict, max_pairs=3
+            )
+            for row in batch
+        ]
+        self.assertEqual([row["sample_id"] for row in rows], ["a", "b", "c"])
+        self.assertEqual(offsets, [0, 2])
+
     def test_ssim_decreases_when_structure_changes(self) -> None:
         image = torch.zeros((1, 1, 16, 16))
         image[:, :, 4:12, 4:12] = 1

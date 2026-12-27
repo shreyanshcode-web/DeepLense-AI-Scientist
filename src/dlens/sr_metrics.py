@@ -134,10 +134,27 @@ def evaluate_batches(
     *, max_pairs: int | None = None, include_mse: bool = False,
 ) -> Iterator[tuple[torch.Tensor, torch.Tensor, torch.Tensor, list[dict]]]:
     """Yield the inputs, predictions, and scores for each validation batch."""
+    if max_pairs is not None and (
+        isinstance(max_pairs, bool) or not isinstance(max_pairs, int) or max_pairs < 1
+    ):
+        raise ValueError(f"max_pairs must be a positive integer or None, got {max_pairs!r}")
+    return _evaluate_batches(
+        loader, device, predict, max_pairs=max_pairs, include_mse=include_mse,
+    )
+
+
+def _evaluate_batches(
+    loader: Iterable[tuple[torch.Tensor, torch.Tensor, Sequence[str]]],
+    device: torch.device,
+    predict: Callable[[torch.Tensor, torch.Tensor, int], torch.Tensor] | None,
+    *, max_pairs: int | None, include_mse: bool,
+) -> Iterator[tuple[torch.Tensor, torch.Tensor, torch.Tensor, list[dict]]]:
     offset = 0
     for lr, hr, ids in loader:
         if max_pairs is not None:
             take = max_pairs - offset
+            if take <= 0:
+                break
             lr, hr, ids = lr[:take], hr[:take], ids[:take]
         with torch.inference_mode():
             lr, hr = lr.to(device), hr.to(device)
